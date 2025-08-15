@@ -173,6 +173,46 @@ ENDIF()
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS}  ${MY_CMAKE_FLAGS} $ENV{EXTRA_CFLAGS} -I${SSLLIB_INCLUDE}")
 
+IF(TEST_OPENSSL_BOX)
+    MESSAGE(STATUS "TEST_OPENSSL_BOX is defined")
+    IF(NOT DEFINED OPENSSL_DIR)
+        MESSAGE(FATAL_ERROR "Please set OPENSSL_DIR to your root openssl dir")
+    ENDIF()
+    IF(NOT DEFINED OPENSSL_INCLUDE)
+        FIND_PATH(OPENSSL_INCLUDE NAMES openssl/ssl.h
+                    PATHS ${OPENSSL_DIR}/include
+                    NO_DEFAULT_PATH)
+    ENDIF()
+    IF(NOT DEFINED OPENSSL_INCLUDE)
+        MESSAGE(FATAL_ERROR "Openssl include files were not found")
+    ENDIF()
+
+    MESSAGE(STATUS "Include files found at ${OPENSSL_INCLUDE}")
+
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DHAVE_OPENSSL_BOX")
+
+    FOREACH(LIB_NAME ssl crypto)
+        IF (CMAKE_SYSTEM_NAME STREQUAL Windows)
+            FIND_LIBRARY(OPENSSL_LIB_${LIB_NAME}
+                NAMES ${LIB_NAME}
+                PATHS ${OPENSSL_DIR}/ ${OPENSSL_DIR}/ssl/ ${OPENSSL_DIR}/crypto/
+                PATH_SUFFIXES Debug Release MinSizeRel RelWithDebInfo
+                NO_DEFAULT_PATH)
+        ELSE()
+            MESSAGE(STATUS "Looking for lib${LIB_NAME}${LIB_SUFFIX}")
+            FIND_LIBRARY(OPENSSL_LIB_${LIB_NAME}
+                NAMES lib${LIB_NAME}${LIB_SUFFIX}
+                PATHS ${OPENSSL_DIR}/ ${OPENSSL_DIR}/ssl/ ${OPENSSL_DIR}/crypto/
+                NO_DEFAULT_PATH)
+        ENDIF()
+        IF(OPENSSL_LIB_${LIB_NAME})
+            MESSAGE(STATUS "Found ${LIB_NAME} library: ${OPENSSL_LIB_${LIB_NAME}}")
+        ELSE()
+            MESSAGE(FATAL_ERROR "${LIB_NAME} library not found")
+        ENDIF()
+    ENDFOREACH()
+ENDIF()
+
 MESSAGE(STATUS "Compiler flags: ${CMAKE_C_FLAGS}")
 
 IF (NOT DEFINED LIBSSL_LIB AND DEFINED LIBSSL_DIR)

@@ -84,10 +84,24 @@ SET(lsquic_STAT_SRCS
     lsquic_version.c
 )
 
-IF(QUIC_TLS_LIB STREQUAL "OPENSSL")
-    LIST(APPEND lsquic_STAT_SRCS lsquic_crypto_openssl.c)
+# This was tested in the root - just sanity here
+IF(TEST_OPENSSL_BOX AND LSQUIC_SHARED_LIB)
+    add_library(openssl_crypto SHARED lsquic_crypto_openssl.c)
+    target_include_directories(openssl_crypto BEFORE PRIVATE ${OPENSSL_INCLUDE})
+    target_link_libraries(openssl_crypto PUBLIC ${OPENSSL_LIB_sslbox} ${OPENSSL_LIB_cryptobox})
+
+    install(TARGETS openssl_crypto
+        EXPORT lsquic-targets
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+    INCLUDE_DIRECTORIES(${CMAKE_INSTALL_LIBDIR})
 ELSE()
-    LIST(APPEND lsquic_STAT_SRCS lsquic_crypto_boringssl.c)
+    IF(QUIC_TLS_LIB STREQUAL "OPENSSL")
+        LIST(APPEND lsquic_STAT_SRCS lsquic_crypto_openssl.c)
+    ELSE()
+        LIST(APPEND lsquic_STAT_SRCS lsquic_crypto_boringssl.c)
+    ENDIF()
 ENDIF()
 
 IF(NOT MSVC)
@@ -131,7 +145,11 @@ endif()
 
 IF(LSQUIC_SHARED_LIB)
   add_library(lsquic SHARED ${lsquic_STAT_SRCS})
-  TARGET_LINK_LIBRARIES(lsquic PRIVATE ${SSLLIB_LIB_ssl} ${SSLLIB_LIB_crypto} ${ZLIB_LIB})
+  IF(TEST_OPENSSL_BOX)
+      TARGET_LINK_LIBRARIES(lsquic PRIVATE ${SSLLIB_LIB_ssl} ${SSLLIB_LIB_crypto} ${ZLIB_LIB} openssl_crypto)
+  ELSE()
+      TARGET_LINK_LIBRARIES(lsquic PRIVATE ${SSLLIB_LIB_ssl} ${SSLLIB_LIB_crypto} ${ZLIB_LIB})
+  ENDIF()
   IF(MSVC)
     SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DLSQUIC_EXPORTS")
   TARGET_LINK_LIBRARIES(lsquic PRIVATE ws2_32.lib)

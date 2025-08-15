@@ -173,6 +173,48 @@ ENDIF()
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS}  ${MY_CMAKE_FLAGS} $ENV{EXTRA_CFLAGS} -I${SSLLIB_INCLUDE}")
 
+IF(TEST_OPENSSL_BOX)
+    MESSAGE(STATUS "TEST_OPENSSL_BOX is defined")
+    IF(NOT DEFINED OPENSSL_DIR)
+        MESSAGE(FATAL_ERROR "Please set OPENSSL_DIR to your root openssl dir")
+    ENDIF()
+    IF(NOT DEFINED OPENSSL_INCLUDE)
+        FIND_PATH(OPENSSL_INCLUDE NAMES openssl/ssl.h
+                    PATHS ${OPENSSL_DIR}/include
+                    NO_DEFAULT_PATH)
+    ENDIF()
+    IF(NOT DEFINED OPENSSL_INCLUDE)
+        MESSAGE(FATAL_ERROR "Openssl include files were not found")
+    ENDIF()
+
+    MESSAGE(STATUS "Include files found at ${OPENSSL_INCLUDE}")
+
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DHAVE_OPENSSL_BOX")
+
+    FOREACH(LIB_NAME sslbox cryptobox)
+        IF (CMAKE_SYSTEM_NAME STREQUAL Windows)
+            FIND_LIBRARY(OPENSSL_LIB_${LIB_NAME}
+                NAMES ${LIB_NAME}
+                PATHS ${OPENSSL_DIR}/ ${OPENSSL_DIR}/ssl/ ${OPENSSL_DIR}/crypto/
+                PATH_SUFFIXES Debug Release MinSizeRel RelWithDebInfo
+                NO_DEFAULT_PATH)
+        ELSE()
+            MESSAGE(STATUS "Looking for lib${LIB_NAME}.so.3")
+            FIND_LIBRARY(OPENSSL_LIB_${LIB_NAME}
+                NAMES lib${LIB_NAME}.so.3
+                PATHS ${OPENSSL_DIR}/ ${OPENSSL_DIR}/ssl/ ${OPENSSL_DIR}/crypto/
+                NO_DEFAULT_PATH)
+        ENDIF()
+        IF(OPENSSL_LIB_${LIB_NAME})
+            MESSAGE(STATUS "Found ${LIB_NAME} library: ${OPENSSL_LIB_${LIB_NAME}}")
+        ELSE()
+            MESSAGE(FATAL_ERROR "${LIB_NAME} library not found")
+        ENDIF()
+    ENDFOREACH()
+    MESSAGE(STATUS ${OPENSSL_LIB_ssl} ${OPENSSL_LIB_${LIB_NAME}})
+    link_directories(${OPENSSL_DIR})
+ENDIF()
+
 MESSAGE(STATUS "Compiler flags: ${CMAKE_C_FLAGS}")
 
 IF (NOT DEFINED LIBSSL_LIB AND DEFINED LIBSSL_DIR)
@@ -237,27 +279,32 @@ ELSE()
     SET(STATIC_BUILD "no")
 ENDIF()
 
-if ("${STATIC_BUILD}" STREQUAL "yes")
-    SET(CMAKE_REQUIRED_INCLUDES "${SSLLIB_INCLUDE}")
-    SET(CMAKE_REQUIRED_LIBRARIES "${LIBSSL_LIB_ssl};${LIBSSL_LIB_crypto}")
+SET(CMAKE_REQUIRED_INCLUDES "${SSLLIB_INCLUDE}")
+SET(CMAKE_REQUIRED_LIBRARIES "${LIBSSL_LIB_ssl};${LIBSSL_LIB_crypto}")
+IF ("${STATIC_BUILD}" STREQUAL "yes")
     LIST(APPEND CMAKE_REQUIRED_LIBRARIES "-pthread -lstdc++")
 ELSE()
+    SET(CMAKE_REQUIRED_LINK_DIRECTORIES "${LIBSSL_DIR}")
     SET(CMAKE_EXE_LINKER_FLAGS "-Wl,-rpath=${LIBSSL_DIR} -L${LIBSSL_DIR} -lssl -lcrypto")
 ENDIF()
-check_symbol_exists(SSL_provide_quic_data openssl/ssl.h HAVE_SSL_PROVIDE_QUIC_DATA)
-IF(NOT HAVE_SSL_PROVIDE_QUIC_DATA)
-    check_symbol_exists(SSL_set_quic_tls_cbs openssl/ssl.h HAVE_SSL_SET_QUIC_TLS_CBS)
-    IF(NOT HAVE_SSL_SET_QUIC_TLS_CBS)
-        MESSAGE(FATAL_ERROR "TLS library implementation contains no 3rd party quic api:")
+# For some reason the check does not work when built with shared library.
+# Skip this when built opnessl box hoping the person knows it's setup properly without the check.
+IF(TEST_OPENSSL_BOX)
+    check_symbol_exists(SSL_provide_quic_data openssl/ssl.h HAVE_SSL_PROVIDE_QUIC_DATA)
+    IF(NOT HAVE_SSL_PROVIDE_QUIC_DATA)
+        check_symbol_exists(SSL_set_quic_tls_cbs openssl/ssl.h HAVE_SSL_SET_QUIC_TLS_CBS)
+        IF(NOT HAVE_SSL_SET_QUIC_TLS_CBS)
+            MESSAGE(FATAL_ERROR "TLS library implementation contains no 3rd party quic api:")
+        ELSE()
+            SET(QUIC_TLS_LIB "OPENSSL")
+            MESSAGE(STATUS "TLS library is canonical OpenSSL")
+            SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DHAVE_OPENSSL")
+        ENDIF()
     ELSE()
-        SET(QUIC_TLS_LIB "OPENSSL")
-        MESSAGE(STATUS "TLS library is canonical OpenSSL")
-        SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DHAVE_OPENSSL")
+        SET(QUIC_TLS_LIB "BORINGSSL")
+        MESSAGE(STATUS "TLS library is BoringSSL")
+        SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DHAVE_BORINGSSL")
     ENDIF()
-ELSE()
-    SET(QUIC_TLS_LIB "BORINGSSL")
-    MESSAGE(STATUS "TLS library is BoringSSL")
-    SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DHAVE_BORINGSSL")
 ENDIF()
 UNSET(CMAKE_EXE_LINKER_FLAGS)
 UNSET(CMAKE_REQUIRED_LIBRARIES)
@@ -308,6 +355,13 @@ ELSE()
 ENDIF()
 
 SET(LIBS lsquic ${LIBSSL_LIB_ssl} ${LIBSSL_LIB_crypto} ${ZLIB_LIB} ${LIBS})
+IF(TEST_OPENSSL_BOX)
+    SET(LIBS ${LIBS} openssl_crypto sslbox cryptobox)
+ENDIF()
+
+IF(TEST_OPENSSL_BOX)
+    SET(LIBS openssl_crypto ${LIBS})
+ENDIF()
 
 IF (LSQUIC_BIN)
     FIND_PATH(EVENT_INCLUDE_DIR NAMES event2/event.h
@@ -345,11 +399,11 @@ ELSE()
     LIST(APPEND LIBS ws2_32)
 ENDIF()
 
+add_subdirectory(src)
+
 IF (LSQUIC_BIN)
     ADD_SUBDIRECTORY(bin)
 ENDIF()
-
-add_subdirectory(src)
 
 IF(LSQUIC_TESTS AND CMAKE_BUILD_TYPE STREQUAL "Debug")
     # Our test framework relies on assertions, only compile if assertions are

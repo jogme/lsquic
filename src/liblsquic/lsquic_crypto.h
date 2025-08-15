@@ -16,6 +16,9 @@ struct lsquic_str;
 struct evp_aead_ctx_st;
 struct evp_pkey_st;
 struct x509_st;
+#ifndef HAVE_BORINGSSL
+struct cipher_ctx_st;
+#endif
 
 #if defined( __x86_64 )||defined( __x86_64__ )
     typedef __uint128_t uint128;
@@ -64,13 +67,13 @@ void lsquic_serialize_fnv128_short(uint128 v, uint8_t *md);
 
 
 /* Encrypt plaint text to cipher test */
-int lsquic_aes_aead_enc(struct evp_aead_ctx_st *key,
+int lsquic_aes_aead_enc(void *key,
               const uint8_t *ad, size_t ad_len,
               const uint8_t *nonce, size_t nonce_len, 
               const uint8_t *plain, size_t plain_len,
               uint8_t *cypher, size_t *cypher_len);
 
-int lsquic_aes_aead_dec(struct evp_aead_ctx_st *key,
+int lsquic_aes_aead_dec(void *key,
               const uint8_t *ad, size_t ad_len,
               const uint8_t *nonce, size_t nonce_len, 
               const uint8_t *cypher, size_t cypher_len,

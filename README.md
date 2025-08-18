@@ -141,6 +141,28 @@ make
 make test
 ```
 
+Building with openssl integration testing environment
+---------
+As we are working on integrating openssl, we would like to test the changes
+in smallest changes possible. Therefore we need an environment where we can
+test the library with openssl alongside boring. To be able to do this,
+there is a file created by name `lsquic_crypto_openssl.c`. This file only is
+compiled with openssl when `-DTEST_OPENSSL_BOX=1` is fed to cmake.
+Add functions rewritten to openssl in this function to test it's
+functionality. If they are changes which needs to be made for those rewritten
+functions to made them work embrace them in a `HAVE_OPENSSL_BOX` ifdef.
+
+As you will be using both boringssl and openssl, you have to have both
+compiled on your computer and available. (Don't forget to compile both of them. Boringssl needs to
+be configured to have shared libs explicitly.) Boring is the base so use
+`-DLIBSSL_DIR=pathtoyourboring` and also specify openssl directory by
+`-DOPENSSL_DIR=pathtoyouropenssl`. This is implemented only as shared libs,
+so you will also need to enable shared lib by `-DLSQUIC_SHARED_LIB=1`.
+
+
+i.e.: This approach works at least for the use case, where the separated out
+function does not depend on anything outside e.g.: input -> ssl/crypto operation -> output.
+
 Building with Docker
 ---------
 The library and the example client and server can be built with Docker.

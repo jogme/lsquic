@@ -14,10 +14,12 @@
 
 
 /* This holds the data needed to create an EVP_CIPHER_CTX on the fly */
+/* moved to lsquic_crypto.h
 struct cipher_ctx_st {
     EVP_CIPHER *type;
     unsigned char *key;
 };
+*/
 
 
 /* AEAD nonce is always zero */
@@ -29,7 +31,7 @@ int lsquic_aes_aead_enc(void *key,
               uint8_t *cypher, size_t *cypher_len)
 {
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-    struct cipher_ctx_st const *ctx_data = (struct cipher_ctx_st *)key;
+    cipher_ctx const *ctx_data = (cipher_ctx *)key;
     OSSL_PARAM params[] = {
         OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, ad, ad_len),
         OSSL_PARAM_END
@@ -66,7 +68,7 @@ int lsquic_aes_aead_dec(void *key,
     size_t max_out_len = *plain_len;
     assert(max_out_len >= cypher_len);
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-    struct cipher_ctx_st const *ctx_data = (struct cipher_ctx_st *)key;
+    cipher_ctx const *ctx_data = (cipher_ctx *)key;
     OSSL_PARAM params[] = {
         OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, ad, ad_len),
         OSSL_PARAM_END

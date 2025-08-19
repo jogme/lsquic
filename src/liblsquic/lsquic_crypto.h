@@ -16,8 +16,14 @@ struct lsquic_str;
 struct evp_aead_ctx_st;
 struct evp_pkey_st;
 struct x509_st;
-#ifndef HAVE_BORINGSSL
-struct cipher_ctx_st;
+#ifdef HAVE_OPENSSL_BOX
+// void pointer should be EVP_CIPHER, but this file is currently
+// not built with openssl, so it would fail.
+// keeping it void* for now, should be changed later
+typedef struct cipher_ctx_st {
+    const void *type;
+    unsigned char *key;
+} cipher_ctx;
 #endif
 
 #if defined( __x86_64 )||defined( __x86_64__ )

@@ -267,7 +267,11 @@ struct lsquic_enc_session
 #define dec_ctx_i es_aead_ctxs[GEL_EARLY][1]
 #define enc_ctx_f es_aead_ctxs[GEL_FORW][0]
 #define dec_ctx_f es_aead_ctxs[GEL_FORW][1]
+#ifdef HAVE_OPENSSL_BOX
+    cipher_ctx    *es_aead_ctxs[N_GELS][2];
+#else
     EVP_AEAD_CTX    *es_aead_ctxs[N_GELS][2];
+#endif
 
 #define enc_key_nonce_i es_ivs[GEL_EARLY][0]
 #define dec_key_nonce_i es_ivs[GEL_EARLY][1]
@@ -686,7 +690,9 @@ gquic2_init_crypto_ctx (struct lsquic_enc_session *enc_session,
                 unsigned idx, const unsigned char *secret, size_t secret_sz)
 {
     const EVP_MD *const md = EVP_sha256();
+#ifndef HAVE_OPENSSL_BOX
     const EVP_AEAD *const aead = EVP_aead_aes_128_gcm();
+#endif
     unsigned char key[aes128_key_len];
     char hexbuf[sizeof(key) * 2 + 1];
 
@@ -699,6 +705,14 @@ gquic2_init_crypto_ctx (struct lsquic_enc_session *enc_session,
         enc_session->es_ivs[GEL_CLEAR][idx], IQUIC_IV_LEN);
     lsquic_qhkdf_expand(md, secret, secret_sz, PN_LABEL, PN_LABEL_SZ,
         enc_session->es_hps[GEL_CLEAR][idx], IQUIC_HP_LEN);
+#ifdef HAVE_OPENSSL_BOX
+    enc_session->es_aead_ctxs[GEL_CLEAR][idx]
+                = malloc(sizeof(cipher_ctx) + aes128_key_len);
+    if (!enc_session->es_aead_ctxs[GEL_CLEAR][idx])
+        return -1;
+    enc_session->es_aead_ctxs[GEL_CLEAR][idx]->type = EVP_aes_128_gcm();
+    memcpy(enc_session->es_aead_ctxs[GEL_CLEAR][idx]->key, key, aes128_key_len);
+#else
     assert(!enc_session->es_aead_ctxs[GEL_CLEAR][idx]);
     enc_session->es_aead_ctxs[GEL_CLEAR][idx]
                 = malloc(sizeof(*enc_session->es_aead_ctxs[GEL_CLEAR][idx]));
@@ -711,6 +725,7 @@ gquic2_init_crypto_ctx (struct lsquic_enc_session *enc_session,
         enc_session->es_aead_ctxs[GEL_CLEAR][idx] = NULL;
         return -1;
     }
+#endif
     return 0;
 }
 
@@ -966,7 +981,9 @@ lsquic_enc_session_destroy (enc_session_t *enc_session_p)
         for (i = 0; i < 2; ++i)
             if (enc_session->es_aead_ctxs[gel][i])
             {
+#ifndef HAVE_OPENSSL_BOX
                 EVP_AEAD_CTX_cleanup(enc_session->es_aead_ctxs[gel][i]);
+#endif
                 free(enc_session->es_aead_ctxs[gel][i]);
             }
     memset(enc_session->es_aead_ctxs, 0, sizeof(enc_session->es_aead_ctxs));
@@ -1829,8 +1846,18 @@ get_valid_scfg (const struct lsquic_enc_session *enc_session,
             /* Why need to init here, because this memory may be read from SHM,
              * the struct is ready but AEAD_CTX is not ready.
              **/
+#ifdef HAVE_OPENSSL_BOX
+            // the length is 16
+            enpub->enp_server_config->lsc_stk_ctx
+                        = malloc(sizeof(cipher_ctx) + 16);
+            if (!enpub->enp_server_config->lsc_stk_ctx)
+                return NULL;
+            enpub->enp_server_config->lsc_stk_ctx->type = EVP_aes_128_gcm();
+            memcpy(enpub->enp_server_config->lsc_stk_ctx->key, enpub->enp_server_config->lsc_scfg->info.skt_key, 16);
+#else
             EVP_AEAD_CTX_init(&enpub->enp_server_config->lsc_stk_ctx, EVP_aead_aes_128_gcm(),
                               enpub->enp_server_config->lsc_scfg->info.skt_key, 16, 12, NULL);
+#endif
             return enpub->enp_server_config;
         }
         else
@@ -1900,9 +1927,19 @@ get_valid_scfg (const struct lsquic_enc_session *enc_session,
         LSQ_DEBUG("get_valid_scfg got an shi internal error.\n");
     }
 
+#ifdef HAVE_OPENSSL_BOX
+    // the length is 16
+    enpub->enp_server_config->lsc_stk_ctx
+                = malloc(sizeof(cipher_ctx) + 16);
+    if (!enpub->enp_server_config->lsc_stk_ctx)
+        return NULL;
+    enpub->enp_server_config->lsc_stk_ctx->type = EVP_aes_128_gcm();
+    memcpy(enpub->enp_server_config->lsc_stk_ctx->key, enpub->enp_server_config->lsc_scfg->info.skt_key, 16);
+#else
     ret = EVP_AEAD_CTX_init(&enpub->enp_server_config->lsc_stk_ctx, EVP_aead_aes_128_gcm(),
                               enpub->enp_server_config->lsc_scfg->info.skt_key,
                               sizeof(enpub->enp_server_config->lsc_scfg->info.skt_key), 12, NULL);
+#endif
 
     LSQ_DEBUG("get_valid_scfg::EVP_AEAD_CTX_init return %d.", ret);
     return enpub->enp_server_config;
@@ -2450,9 +2487,21 @@ static int handle_chlo_reply_verify_prof(struct lsquic_enc_session *enc_session,
 
 static void
 setup_aead_ctx (const struct lsquic_enc_session *enc_session,
+#ifdef HAVE_OPENSSL_BOX
+                cipher_ctx **ctx, unsigned char key[], int key_len,
+#else
                 EVP_AEAD_CTX **ctx, unsigned char key[], int key_len,
+#endif
                 unsigned char *key_copy)
 {
+#ifdef HAVE_OPENSSL_BOX
+    if (*ctx)
+        free(ctx);
+    // apparently this does not need check in this function..
+    *ctx = malloc(sizeof(cipher_ctx) + key_len);
+    (*ctx)->type = EVP_aes_128_gcm();
+    memcpy((*ctx)->key, key, key_len);
+#else
     const EVP_AEAD *aead_ = EVP_aead_aes_128_gcm();
     const int auth_tag_size = enc_session->es_flags & ES_GQUIC2
                                     ? IQUIC_TAG_LEN : GQUIC_PACKET_HASH_SZ;
@@ -2464,6 +2513,7 @@ setup_aead_ctx (const struct lsquic_enc_session *enc_session,
         *ctx = (EVP_AEAD_CTX *)malloc(sizeof(EVP_AEAD_CTX));
 
     EVP_AEAD_CTX_init(*ctx, aead_, key, key_len, auth_tag_size, NULL);
+#endif
     if (key_copy)
         memcpy(key_copy, key, key_len);
 }
@@ -2475,7 +2525,11 @@ determine_diversification_key (enc_session_t *enc_session_p,
 {
     struct lsquic_enc_session *const enc_session = enc_session_p;
     const int is_client = !(enc_session->es_flags & ES_SERVER);
+#ifdef HAVE_OPENSSL_BOX
+    cipher_ctx **ctx_s_key;
+#else
     EVP_AEAD_CTX **ctx_s_key;
+#endif
     unsigned char *key_i, *iv;
     const size_t iv_len = enc_session->es_flags & ES_GQUIC2
                                             ? IQUIC_IV_LEN : aes128_iv_len;
@@ -2538,7 +2592,11 @@ determine_keys (struct lsquic_enc_session *enc_session)
     uint8_t *c_hp, *s_hp;
     size_t nonce_len, hkdf_input_len;
     unsigned char sub_key[32];
+#ifdef HAVE_OPENSSL_BOX
+    cipher_ctx **ctx_c_key, **ctx_s_key;
+#else
     EVP_AEAD_CTX **ctx_c_key, **ctx_s_key;
+#endif
     char key_flag;
     char str_buf[512];
 
@@ -2683,6 +2741,7 @@ determine_keys (struct lsquic_enc_session *enc_session)
                         sub_key,
                         c_hp, s_hp
                         );
+
 
     setup_aead_ctx(enc_session, ctx_c_key, c_key, aes128_key_len, c_key_bin);
     setup_aead_ctx(enc_session, ctx_s_key, s_key, aes128_key_len, s_key_bin);
@@ -3056,7 +3115,11 @@ decrypt_packet (struct lsquic_enc_session *enc_session, uint8_t path_id,
     /* Comment: 12 = sizeof(dec_key_iv] 4 + sizeof(pack_num) 8 */
     uint8_t nonce[12];
     uint64_t path_id_packet_number;
+#ifdef HAVE_OPENSSL_BOX
+    cipher_ctx *key = NULL;
+#else
     EVP_AEAD_CTX *key = NULL;
+#endif
     int try_times = 0;
     enum enc_level enc_level;
 
@@ -3223,7 +3286,11 @@ gquic_encrypt_buf (struct lsquic_enc_session *enc_session,
     /* Comment: 12 = sizeof(dec_key_iv] 4 + sizeof(pack_num) 8 */
     uint8_t nonce[12];
     uint64_t path_id_packet_number;
+#ifdef HAVE_OPENSSL_BOX
+    cipher_ctx *key = NULL;
+#else
     EVP_AEAD_CTX *key;
+#endif
 
     if (enc_session)
         LSQ_DEBUG("%s: hsk_state: %d", __func__, enc_session->hsk_state);
@@ -3977,7 +4044,11 @@ gquic2_esf_encrypt_packet (enc_session_t *enc_session_p,
 {
     struct lsquic_enc_session *const enc_session = enc_session_p;
     struct lsquic_conn *const lconn = enc_session->es_conn;
+#ifdef HAVE_OPENSSL_BOX
+    cipher_ctx *aead_ctx = NULL;
+#else
     EVP_AEAD_CTX *aead_ctx;
+#endif
     unsigned char *dst;
     enum gel gel;
     unsigned char nonce_buf[ IQUIC_IV_LEN + 8 ];
@@ -4053,9 +4124,15 @@ gquic2_esf_encrypt_packet (enc_session_t *enc_session_p,
             HEXSTR(packet_out->po_data, packet_out->po_data_sz, s_str));
     }
 
+#if 1
+    if (lsquic_aes_aead_enc(aead_ctx, dst, header_sz, nonce, IQUIC_IV_LEN,
+                            packet_out->po_data, packet_out->po_data_sz,
+                            dst+header_sz, &out_sz) != 0)
+#else
     if (!EVP_AEAD_CTX_seal(aead_ctx, dst + header_sz, &out_sz,
                 dst_sz - header_sz, nonce, IQUIC_IV_LEN,
                 packet_out->po_data, packet_out->po_data_sz, dst, header_sz))
+#endif
     {
         LSQ_WARN("cannot seal packet #%"PRIu64": %s", packet_out->po_packno,
             ERR_error_string(ERR_get_error(), errbuf));
@@ -4250,12 +4327,24 @@ gquic2_esf_decrypt_packet (enc_session_t *enc_session_p,
                    packet_in->pi_data_sz - packet_in->pi_header_sz, s_str));
     }
 
+#if 1
+    if (lsquic_aes_aead_dec(enc_session->es_aead_ctxs[gel][1],
+                            dst,
+                            packet_in->pi_header_sz,
+                            nonce,
+                            IQUIC_IV_LEN,
+                            packet_in->pi_data + packet_in->pi_header_sz,
+                            packet_in->pi_data_sz - packet_in->pi_header_sz,
+                            dst + packet_in->pi_header_sz,
+                            &out_sz) != 0)
+#else
     if (!EVP_AEAD_CTX_open(enc_session->es_aead_ctxs[gel][1],
                 dst + packet_in->pi_header_sz, &out_sz,
                 dst_sz - packet_in->pi_header_sz, nonce, IQUIC_IV_LEN,
                 packet_in->pi_data + packet_in->pi_header_sz,
                 packet_in->pi_data_sz - packet_in->pi_header_sz,
                 dst, packet_in->pi_header_sz))
+#endif
     {
         LSQ_INFO("cannot open packet #%"PRIu64": %s", packet_in->pi_packno,
             ERR_error_string(ERR_get_error(), errbuf));

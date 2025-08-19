@@ -2,6 +2,8 @@
 #ifndef LSQUIC_HANDSHAKE_H
 #define LSQUIC_HANDSHAKE_H 1
 
+#include "lsquic_crypto.h"
+
 #define aes128_key_len 16
 #define aes128_iv_len 4
 #define STK_LENGTH   60
@@ -78,7 +80,11 @@ typedef struct SCFG_st SCFG_t;
 typedef struct lsquic_server_config
 {
     SCFG_t         *lsc_scfg;   /* This part is stored in SHM */
+#ifdef HAVE_OPENSSL_BOX
+    cipher_ctx    *lsc_stk_ctx;
+#else
     EVP_AEAD_CTX    lsc_stk_ctx;
+#endif
 } lsquic_server_config_t;
 
 /* Based on enum HandshakeFailureReason in Chromium */

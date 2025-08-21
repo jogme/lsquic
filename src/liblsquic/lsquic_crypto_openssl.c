@@ -12,6 +12,8 @@
 
 #include "lsquic_logger.h"
 
+#include "lsquic_openssl_box.h"
+
 
 /* This holds the data needed to create an EVP_CIPHER_CTX on the fly */
 /* moved to lsquic_crypto.h
@@ -33,7 +35,7 @@ int lsquic_aes_aead_enc(void *key,
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     cipher_ctx const *ctx_data = (cipher_ctx *)key;
     OSSL_PARAM params[] = {
-        OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, ad, ad_len),
+        OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, (uint8_t *)ad, ad_len),
         OSSL_PARAM_END
     };
 
@@ -70,7 +72,7 @@ int lsquic_aes_aead_dec(void *key,
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     cipher_ctx const *ctx_data = (cipher_ctx *)key;
     OSSL_PARAM params[] = {
-        OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, ad, ad_len),
+        OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, (uint8_t *)ad, ad_len),
         OSSL_PARAM_END
     };
 

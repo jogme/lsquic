@@ -1,4 +1,5 @@
 /* Copyright (c) 2017 - 2022 LiteSpeed Technologies Inc.  See LICENSE. */
+#include <openssl/evp.h>
 #define _GNU_SOURCE         /* for memmem */
 
 #include <assert.h>
@@ -691,7 +692,7 @@ gquic2_init_crypto_ctx (struct lsquic_enc_session *enc_session,
 {
     const EVP_MD *const md = EVP_sha256();
 #ifndef HAVE_OPENSSL_BOX
-    const EVP_AEAD *const aead = EVP_aead_aes_128_gcm();
+    const EVP_AEAD *const aead = EVP_aes_128_gcm();
 #endif
     unsigned char key[aes128_key_len];
     char hexbuf[sizeof(key) * 2 + 1];
@@ -710,7 +711,7 @@ gquic2_init_crypto_ctx (struct lsquic_enc_session *enc_session,
                 = malloc(sizeof(cipher_ctx) + aes128_key_len);
     if (!enc_session->es_aead_ctxs[GEL_CLEAR][idx])
         return -1;
-    enc_session->es_aead_ctxs[GEL_CLEAR][idx]->type = EVP_aes_128_gcm();
+    enc_session->es_aead_ctxs[GEL_CLEAR][idx]->type = "AES-128-GCM";
     memcpy(enc_session->es_aead_ctxs[GEL_CLEAR][idx]->key, key, aes128_key_len);
 #else
     assert(!enc_session->es_aead_ctxs[GEL_CLEAR][idx]);
@@ -1852,7 +1853,7 @@ get_valid_scfg (const struct lsquic_enc_session *enc_session,
                         = malloc(sizeof(cipher_ctx) + 16);
             if (!enpub->enp_server_config->lsc_stk_ctx)
                 return NULL;
-            enpub->enp_server_config->lsc_stk_ctx->type = EVP_aes_128_gcm();
+            enpub->enp_server_config->lsc_stk_ctx->type = "AES-128-GCM";
             memcpy(enpub->enp_server_config->lsc_stk_ctx->key, enpub->enp_server_config->lsc_scfg->info.skt_key, 16);
 #else
             EVP_AEAD_CTX_init(&enpub->enp_server_config->lsc_stk_ctx, EVP_aead_aes_128_gcm(),
@@ -1933,7 +1934,7 @@ get_valid_scfg (const struct lsquic_enc_session *enc_session,
                 = malloc(sizeof(cipher_ctx) + 16);
     if (!enpub->enp_server_config->lsc_stk_ctx)
         return NULL;
-    enpub->enp_server_config->lsc_stk_ctx->type = EVP_aes_128_gcm();
+    enpub->enp_server_config->lsc_stk_ctx->type = "AES-128-GCM";
     memcpy(enpub->enp_server_config->lsc_stk_ctx->key, enpub->enp_server_config->lsc_scfg->info.skt_key, 16);
 #else
     ret = EVP_AEAD_CTX_init(&enpub->enp_server_config->lsc_stk_ctx, EVP_aead_aes_128_gcm(),
@@ -2499,7 +2500,7 @@ setup_aead_ctx (const struct lsquic_enc_session *enc_session,
         free(ctx);
     // apparently this does not need check in this function..
     *ctx = malloc(sizeof(cipher_ctx) + key_len);
-    (*ctx)->type = EVP_aes_128_gcm();
+    (*ctx)->type = "AES-128-GCM";
     memcpy((*ctx)->key, key, key_len);
 #else
     const EVP_AEAD *aead_ = EVP_aead_aes_128_gcm();

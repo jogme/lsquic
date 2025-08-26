@@ -17,12 +17,18 @@
 #include <openssl/aead.h>
 #include <openssl/rand.h>
 
+#include "lsquic_crypto.h"
+
 #define MAX_SIZE 1400
 
 int
 main (int argc, char **argv)
 {
+#if defined(HAVE_BORINGSSL) && !defined(HAVE_OPENSSL_BOX)
     EVP_AEAD_CTX aead_ctx;
+#else
+    cipher_ctx aead_ctx;
+#endif
     int opt, n = 1, r;
     size_t sealed_len, opened_len;
     unsigned char key[16];
@@ -51,11 +57,19 @@ main (int argc, char **argv)
     RAND_bytes(key, sizeof(key));
     RAND_bytes(data, sizeof(data));
 
+#if defined(HAVE_BORINGSSL) && !defined(HAVE_OPENSSL_BOX)
     EVP_AEAD_CTX_init(&aead_ctx, EVP_aead_aes_128_gcm(), key, sizeof(key),
                                                                     12, NULL);
+#else
+    aead_ctx.type = "AES-128-GCM";
+    aead_ctx.key = key;
+#endif
+    /*
     r = EVP_AEAD_CTX_seal(&aead_ctx, sealed, &sealed_len, MAX_SIZE,
                               key, sizeof(key), data, sizeof(data), NULL, 0);
-    if (!r)
+    */
+    r = lsquic_aes_aead_enc(&aead_ctx, NULL, 0, key, sizeof(key), data, sizeof(data), sealed, &sealed_len);
+    if (r != 0)
     {
         fprintf(stderr, "cannot seal\n");
         exit(EXIT_FAILURE);
@@ -65,17 +79,23 @@ main (int argc, char **argv)
                             ((uintptr_t) sealed & (64 - 1)) ?  "not " : "");
 
     /* Check that decryption works first time around */
+    /*
     r = EVP_AEAD_CTX_open(&aead_ctx, opened, &opened_len, MAX_SIZE,
                           key, sizeof(key), sealed, sealed_len, NULL, 0);
-    assert(r && opened_len == sizeof(data) &&
+    */
+    r = lsquic_aes_aead_dec(&aead_ctx, NULL, 0, key, sizeof(key), sealed, sealed_len, opened, &opened_len);
+    assert(!r && opened_len == sizeof(data) &&
                                 0 == memcmp(data, opened, sizeof(data)));
     --n;
 
     /* Do no bother checking return value in the loop */
     while (n-- > 0)
     {
+        lsquic_aes_aead_dec(&aead_ctx, NULL, 0, key, sizeof(key), sealed, sealed_len, opened, &opened_len);
+        /*
         EVP_AEAD_CTX_open(&aead_ctx, opened, &opened_len, MAX_SIZE,
                           key, sizeof(key), sealed, sealed_len, NULL, 0);
+        */
     }
 
     exit(EXIT_SUCCESS);

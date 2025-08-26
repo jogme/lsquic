@@ -21,7 +21,7 @@ struct x509_st;
 // not built with openssl, so it would fail.
 // keeping it void* for now, should be changed later
 typedef struct cipher_ctx_st {
-    const void *type;
+    const char *type;
     unsigned char *key;
 } cipher_ctx;
 #endif

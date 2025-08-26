@@ -15,15 +15,6 @@
 #include "lsquic_openssl_box.h"
 
 
-/* This holds the data needed to create an EVP_CIPHER_CTX on the fly */
-/* moved to lsquic_crypto.h
-struct cipher_ctx_st {
-    EVP_CIPHER *type;
-    unsigned char *key;
-};
-*/
-
-
 /* AEAD nonce is always zero */
 /* return 0 for OK */
 int lsquic_aes_aead_enc(void *key,
@@ -33,6 +24,7 @@ int lsquic_aes_aead_enc(void *key,
               uint8_t *cypher, size_t *cypher_len)
 {
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    const EVP_CIPHER *alg = NULL;
     cipher_ctx const *ctx_data = (cipher_ctx *)key;
     OSSL_PARAM params[] = {
         OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, (uint8_t *)ad, ad_len),
@@ -45,10 +37,11 @@ int lsquic_aes_aead_enc(void *key,
         LSQ_DEBUG("***lsquic_aes_aead_enc could not initialize ctx.");
         return -1;
     }
+    alg = EVP_CIPHER_fetch(NULL, ctx_data->type, NULL);
     // The nonce length should depend on the cipher used
-    if (EVP_EncryptInit_ex2(ctx, ctx_data->type, ctx_data->key, nonce, params) < 0
-        || EVP_EncryptUpdate(ctx, cypher, (int *)cypher_len, plain, plain_len) < 0
-        || EVP_EncryptFinal_ex(ctx, cypher, (int *)cypher_len) < 0) {
+    if (EVP_EncryptInit_ex2(ctx, alg, ctx_data->key, nonce, params) != 1
+        || EVP_EncryptUpdate(ctx, cypher, (int *)cypher_len, plain, plain_len) != 1
+        || EVP_EncryptFinal_ex(ctx, cypher, (int *)cypher_len) != 1) {
         EVP_CIPHER_CTX_free(ctx);
         LSQ_DEBUG("***lsquic_aes_aead_enc failed.");
         return -1;
@@ -70,6 +63,7 @@ int lsquic_aes_aead_dec(void *key,
     size_t max_out_len = *plain_len;
     assert(max_out_len >= cypher_len);
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    EVP_CIPHER *alg = NULL;
     cipher_ctx const *ctx_data = (cipher_ctx *)key;
     OSSL_PARAM params[] = {
         OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, (uint8_t *)ad, ad_len),
@@ -82,10 +76,11 @@ int lsquic_aes_aead_dec(void *key,
         LSQ_DEBUG("***lsquic_aes_aead_dec could not initialize ctx.");
         return -1;
     }
+    alg = EVP_CIPHER_fetch(NULL, ctx_data->type, NULL);
     // The nonce length should depend on the cipher used
-    if (EVP_EncryptInit_ex2(ctx, ctx_data->type, ctx_data->key, nonce, params) < 0
-        || EVP_DecryptUpdate(ctx, plain, (int *)plain_len, cypher, cypher_len) < 0
-        || EVP_DecryptFinal_ex(ctx, plain, (int *)plain_len) < 0) {
+    if (EVP_EncryptInit_ex2(ctx, alg, ctx_data->key, nonce, params) != 1
+        || EVP_DecryptUpdate(ctx, plain, (int *)plain_len, cypher, cypher_len) != 1
+        || EVP_DecryptFinal_ex(ctx, plain, (int *)plain_len) != 1) {
         EVP_CIPHER_CTX_free(ctx);
         LSQ_DEBUG("***lsquic_aes_aead_dec failed.");
         return -1;
